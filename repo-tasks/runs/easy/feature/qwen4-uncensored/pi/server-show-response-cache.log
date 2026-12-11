@@ -1,0 +1,33 @@
+[36m[local-agent][0m starting private Ollama server on 127.0.0.1:11435 (ctx=81920, kv=q8_0, log: /home/jim/.cache/local-agent/server.log)
+[36m[local-agent][0m loading qwen4-uncensored ...
+[36m[local-agent][0m loaded: qwen4-uncensored:latest    481b484ee497    35 GB    40%/60% CPU/GPU    81920      llamacpp    2 hours from now    
+[36m[local-agent][0m WARNING: model partly on CPU — continuing because CLAUDE_OLLAMA_ALLOW_CPU=1
+[36m[local-agent][0m sampling (from Modelfile): temperature=1 top_p=0.95 presence_penalty=0
+[36m[local-agent][0m launching pi (model=qwen4-uncensored, ctx=81920, max_output=32000)
+All tests pass. Here's what was missing and how I fixed it:
+
+## Cause
+The `server` package's tests defined a show-response cache feature (`model_show_cache_test.go`, `model_recommendations_test.go`) but the source had no `modelCaches` grouping, no show cache, and `ShowHandler` never consulted a cache.
+
+## Changes
+
+**New: `server/model_caches.go`**
+- `modelCaches` struct grouping runtime caches (`show`, `recommendations`) plus nil-safe `Server.showCache()` / `Server.recommendationsCache()` accessors.
+
+**New: `server/model_show_cache.go`**
+- `modelShowCache` with separate local and cloud caches:
+  - Local: `GetLocal` keyed by `{Model, Verbose}` and invalidated by manifest digest (via new `modelShowLocalKeyForRequest`); `System`/`Options` treated as caller overlays.
+  - `hydrateLocal` warms the cache from the manifests dir, skipping entries whose digest is unchanged.
+  - Cloud: `getCloud`/`setCloud`, stale-while-revalidate `triggerCloudReadRefresh` (per-key cooldown via `cloudNextReadRefreshAfter`), `hydrateCloud` (GET `/api/tags` then `/api/show` per model, returns `errModelShowNoCloud` when cloud disabled), and `fetchCloudShow` through the cloud proxy.
+  - `modelShowCloudKeyForModel` normalizes `:cloud`/`-cloud` source suffixes.
+
+**Modified: `server/routes.go`**
+- `Server` now holds `modelCaches *modelCaches` instead of a bare `modelRecommendations` field.
+- `ShowHandler`:
+  - Cloud models: 403 when disabled; otherwise serve cached entry + async refresh, falling back to the proxy on cold miss.
+  - Local models: `showLocal` uses the cache unless the request carries `Options`; the `System` overlay is applied to a copy so cached entries stay overlay-free.
+- `ModelRecommendationsExperimentalHandler` reads through `recommendationsCache()`.
+- `Serve` builds the `modelCaches` group, starts recommendations, hydrates the local show cache, and hydrates the cloud cache in the background.
+
+Verification: `go build ./...` and `go test ./server/...` all pass.
+[36m[local-agent][0m stopping private Ollama server (pid 402948)

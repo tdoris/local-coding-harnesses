@@ -1,0 +1,14 @@
+[36m[local-agent][0m starting private Ollama server on 127.0.0.1:11435 (ctx=81920, kv=q8_0, log: /home/jim/.cache/local-agent/server.log)
+[36m[local-agent][0m loading qwen4-uncensored ...
+[36m[local-agent][0m loaded: qwen4-uncensored:latest    481b484ee497    35 GB    40%/60% CPU/GPU    81920      llamacpp    2 hours from now    
+[36m[local-agent][0m WARNING: model partly on CPU — continuing because CLAUDE_OLLAMA_ALLOW_CPU=1
+[36m[local-agent][0m sampling (from Modelfile): temperature=1 top_p=0.95 presence_penalty=0
+[36m[local-agent][0m launching pi (model=qwen4-uncensored, ctx=81920, max_output=32000)
+All tests pass now.
+
+**Cause:** In `server/create.go`, `ggufLayersWithMediaType` classified a GGUF as a projector layer only when `general.type == "projector"` (or the standalone-vision heuristic). Multimodal-projector files that set `general.type = "mmproj"` (with both `vision.block_count` and `audio.block_count` at 0, as in Gemma 3 style mmproj files) matched neither branch, so they were misclassified as model layers, breaking layer accounting.
+
+**Fix:** Added `f.KV().Kind() == "mmproj"` to the projector-classification condition in `ggufLayersWithMediaType` (`server/create.go`).
+
+**Verification:** `go test ./server/...` — all packages pass, including `TestGGUFLayersClassifiesMMProjAsProjector`.
+[36m[local-agent][0m stopping private Ollama server (pid 338649)

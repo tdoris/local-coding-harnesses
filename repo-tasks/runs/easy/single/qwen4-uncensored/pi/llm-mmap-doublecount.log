@@ -1,0 +1,14 @@
+[36m[local-agent][0m starting private Ollama server on 127.0.0.1:11435 (ctx=81920, kv=q8_0, log: /home/jim/.cache/local-agent/server.log)
+[36m[local-agent][0m loading qwen4-uncensored ...
+[36m[local-agent][0m loaded: qwen4-uncensored:latest    481b484ee497    35 GB    40%/60% CPU/GPU    81920      llamacpp    2 hours from now    
+[36m[local-agent][0m WARNING: model partly on CPU — continuing because CLAUDE_OLLAMA_ALLOW_CPU=1
+[36m[local-agent][0m sampling (from Modelfile): temperature=1 top_p=0.95 presence_penalty=0
+[36m[local-agent][0m launching pi (model=qwen4-uncensored, ctx=81920, max_output=32000)
+All tests pass. 
+
+**Cause:** In `llm/llama_server.go`, `memoryParsingWriter.updateRunnerMemoryLocked()` summed every parsed buffer size into `memTotal`. With `use_mmap` enabled and partial offload, `CPU_Mapped` (and `MTL0_Mapped`) span nearly the whole weight file while device buffers (e.g. `CUDA0`) hold overlapping ranges of the same file — so the same file bytes were counted 2–3 times, inflating `ollama ps` memory.
+
+**Fix** (`llm/llama_server.go`):
+- `updateRunnerMemoryLocked` now sums all `model`-kind buffers (except `*_REPACK`, which is a genuine resident copy) into a `fileBacked` budget and caps it at the actual model file size — trimming the double-counted overlap from `memTotal`. VRAM accounting is untouched.
+- Added a cached `modelFileSizeLocked()` helper on `llamaServerRunner` (guarded by `memoryMu`) that stats `modelPath` once, returning 0 when the file is unknown so parsing falls back to untrimmed values.
+[36m[local-agent][0m stopping private Ollama server (pid 349727)

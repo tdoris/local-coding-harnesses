@@ -1,0 +1,18 @@
+[36m[local-agent][0m starting private Ollama server on 127.0.0.1:11435 (ctx=81920, kv=q8_0, log: /home/jim/.cache/local-agent/server.log)
+[36m[local-agent][0m loading qwen4-uncensored ...
+[36m[local-agent][0m loaded: qwen4-uncensored:latest    481b484ee497    35 GB    40%/60% CPU/GPU    81920      llamacpp    2 hours from now    
+[36m[local-agent][0m WARNING: model partly on CPU — continuing because CLAUDE_OLLAMA_ALLOW_CPU=1
+[36m[local-agent][0m sampling (from Modelfile): temperature=1 top_p=0.95 presence_penalty=0
+[36m[local-agent][0m launching pi (model=qwen4-uncensored, ctx=81920, max_output=32000)
+All tests pass. The missing "llama-server followups" change spanned two files:
+
+**`llm/llama_server.go`** — added the missing `legacyEmbeddingsWereRaw` helper (referenced by `TestLegacyEmbeddingsWereRaw`): returns true for `bert` and `nomic-bert` architectures, whose legacy runner produced raw (unnormalized) embeddings, while `qwen3` etc. remain normalized.
+
+**`server/sched.go`** — three followup behaviors the tests define:
+
+1. **`trainContext` field on `runnerRef`** — recorded at load time from `f.KV().ContextLength()`, and used in `needsReload` so an explicit `NumCtx` larger than the training context is compared by its *effective* value (`TestSchedNeedsReloadUsesEffectiveExplicitContext`). Also, `load` now clamps an explicit `req.opts.NumCtx` down to the server's reported context length (`TestSchedLoadStoresEffectiveExplicitContextLength`).
+
+2. **Flash-attention-aware batch sizing** — `automaticGenerationBatch` now takes `ml.FlashAttentionType` and `[]ml.DeviceInfo`. When flash attention is disabled, batch promotion above the default 512 is suppressed (KV cache grows quadratically without it), and on constrained CUDA GPUs (< 8 GiB free) the batch drops to a new `llamaServerGenerationBatchSmall = 256` tier. Added `effectiveFlashAttention` to derive the mode (env override → disabled if unsupported → auto) and wired it into both `applyAutomaticGenerationBatch` call sites in `load` and `reduceAutoNumCtxForLoadOOM`.
+
+Results: `discover`, `llm`, `server`, `x/imagegen/mlx`, and `x/mlxrunner/mlx` all pass (`go test` green across each package, `go build ./...` clean).
+[36m[local-agent][0m stopping private Ollama server (pid 361022)

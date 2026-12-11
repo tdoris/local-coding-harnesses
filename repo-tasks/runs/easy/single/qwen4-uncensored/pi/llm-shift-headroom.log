@@ -1,0 +1,20 @@
+[36m[local-agent][0m starting private Ollama server on 127.0.0.1:11435 (ctx=81920, kv=q8_0, log: /home/jim/.cache/local-agent/server.log)
+[36m[local-agent][0m loading qwen4-uncensored ...
+[36m[local-agent][0m loaded: qwen4-uncensored:latest    481b484ee497    35 GB    40%/60% CPU/GPU    81920      llamacpp    2 hours from now    
+[36m[local-agent][0m WARNING: model partly on CPU — continuing because CLAUDE_OLLAMA_ALLOW_CPU=1
+[36m[local-agent][0m sampling (from Modelfile): temperature=1 top_p=0.95 presence_penalty=0
+[36m[local-agent][0m launching pi (model=qwen4-uncensored, ctx=81920, max_output=32000)
+Done. All `llm` tests pass.
+
+## Cause & fix (in `llm/llama_server.go`)
+
+When a prompt was shifted, `completionPromptForRequest` truncated it to `NumCtx - 1` — leaving just one token of headroom for generation.
+
+**Changes:**
+
+1. **Added `contextShiftPromptLimit(numCtx, numKeep)`** — computes the prompt budget after a shift as `numKeep + (numCtx - numKeep + 1)/2` (kept tokens plus half of the remaining context), clamped to `numCtx - 1`. This preserves generation headroom (e.g., 4096 ctx with keep 4 → 2050-token prompt instead of 4095).
+
+2. **BOS-aware keep** — when the tokenizer implicitly adds a BOS token (`tokenizerAddsBOS()`), the effective kept count is `NumKeep + 1`, so the truncation keeps BOS + configured keep tokens.
+
+The `limit = NumCtx - 1` check still governs whether truncation is needed at all, and the non-shift error path is unchanged.
+[36m[local-agent][0m stopping private Ollama server (pid 337389)

@@ -1,0 +1,12 @@
+[36m[local-agent][0m starting private Ollama server on 127.0.0.1:11435 (ctx=81920, kv=q8_0, log: /home/jim/.cache/local-agent/server.log)
+[36m[local-agent][0m loading qwen4-uncensored ...
+[36m[local-agent][0m loaded: qwen4-uncensored:latest    481b484ee497    35 GB    40%/60% CPU/GPU    81920      llamacpp    2 hours from now    
+[36m[local-agent][0m WARNING: model partly on CPU — continuing because CLAUDE_OLLAMA_ALLOW_CPU=1
+[36m[local-agent][0m sampling (from Modelfile): temperature=1 top_p=0.95 presence_penalty=0
+[36m[local-agent][0m launching pi (model=qwen4-uncensored, ctx=81920, max_output=32000)
+All tests pass.
+
+**Cause:** In `discover/runner.go`, `integratedGPUAllowedByDefault` only admitted CUDA integrated GPUs, so the Radeon 8060S integrated GPU (ROCm, gfx1151) was dropped during device discovery even though it should be allowed by default.
+
+**Fix:** Extended the default allowlist so integrated ROCm devices with recent gfx targets (`gfx1150`–`gfx1153`, covering the 8060S/gfx1151) are admitted by default, alongside CUDA. Older integrated GPUs like the 780M (`gfx1103`) remain filtered unless `OLLAMA_IGPU_ENABLE=true`.
+[36m[local-agent][0m stopping private Ollama server (pid 336547)

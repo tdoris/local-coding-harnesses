@@ -1,0 +1,25 @@
+[36m[local-agent][0m starting private Ollama server on 127.0.0.1:11435 (ctx=81920, kv=q8_0, log: /home/jim/.cache/local-agent/server.log)
+[36m[local-agent][0m loading qwen4-uncensored ...
+[36m[local-agent][0m loaded: qwen4-uncensored:latest    481b484ee497    35 GB    40%/60% CPU/GPU    81920      llamacpp    2 hours from now    
+[36m[local-agent][0m WARNING: model partly on CPU — continuing because CLAUDE_OLLAMA_ALLOW_CPU=1
+[36m[local-agent][0m sampling (from Modelfile): temperature=1 top_p=0.95 presence_penalty=0
+[36m[local-agent][0m launching pi (model=qwen4-uncensored, ctx=81920, max_output=32000)
+All three packages pass. The `cmd/launch` failure is pre-existing (fails identically without my changes, unrelated port-config issue).
+
+## Summary
+
+The change adding **gemma4-12b** support spanned three packages:
+
+**`server/renderer_resolution.go`** — 12b models now resolve to the large renderer:
+- Added `"12b"` to the name-matching case in `gemma4RendererFromName` (e.g. `gemma-4-12b-it` → `gemma4-large`)
+- Lowered `gemma4LargeMinParameterCount` from `16_000_000_000` to `12_000_000_000` so a `12B` model type resolves large (while `4.3B` stays small)
+
+**`x/create/create.go`** — registered the unified architectures in `tensorImportTransformRegistry` so gemma4 quantization heuristics apply:
+- `"Gemma4UnifiedForCausalLM"`, `"Gemma4UnifiedForConditionalGeneration"`, and the `"gemma4_unified"` model-type fallback → `newGemma4ImportTransform`
+
+**`x/models/gemma4/gemma4.go`** — 12b unified model support:
+- Registered `Gemma4UnifiedForCausalLM` and `Gemma4UnifiedForConditionalGeneration` architectures with `base.Register`
+- Added the missing `parseSuppressTokens(data []byte) []int32` helper, wired into `newModel` to read `suppress_tokens` from `generation_config.json` into a new `Model.SuppressTokens` field
+
+Verification: `go test ./server/ ./x/create/ ./x/models/gemma4/...` — all ok.
+[36m[local-agent][0m stopping private Ollama server (pid 351090)
